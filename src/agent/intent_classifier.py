@@ -53,7 +53,18 @@ _EDIFICIO_RE = re.compile(
     r'qu[eé]\s+datos\s+tienes|qu[eé]\s+sabes\s+de)', re.I)
 
 _VALIDAS = {'CONTEXTO': 'edificio', 'NORMATIVA': 'normativa',
-            'CALCULO': 'calculo', 'SALUDO': 'saludo'}
+            'CALCULO': 'calculo', 'SALUDO': 'saludo',
+            'OPORTUNIDAD': 'oportunidad'}
+
+# Búsqueda de locales para reconversión — va antes que NORMATIVA
+# porque "qué locales puedo convertir" es una búsqueda masiva, no
+# una consulta sobre el edificio seleccionado.
+_OPORTUNIDAD_RE = re.compile(
+    r'(locales?\s+(comercial|comercio|oficina|vacio|disponible|'
+    r'para\s+(convertir|reconvertir|vivienda|habitar))|'
+    r'busca(r|me)?\s+locales?|d[oó]nde\s+puedo\s+(hacer|poner)\s+viviendas?|'
+    r'oportunidades?|reconversi[oó]n|convertir\s+(un\s+)?local|'
+    r'local\s+.{0,25}vivienda|bajos?\s+comerciales?)', re.I)
 
 # Vocabulario normativo explícito: si la pregunta ya cayó en el bucket
 # 'normativa' por regex y además usa estos términos, no se consulta al
@@ -72,6 +83,8 @@ def _detectar_intencion_regex(pregunta: str) -> str:
     q = pregunta or ''
     if _SALUDO_RE.match(q):
         return 'saludo'
+    if _OPORTUNIDAD_RE.search(q):
+        return 'oportunidad'
     if _EDIFICIO_RE.search(q):
         return 'edificio'
     if _CALCULO_RE.search(q):

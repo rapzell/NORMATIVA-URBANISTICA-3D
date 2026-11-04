@@ -367,6 +367,7 @@
         <span class="toolbar-group-label">Capas</span>
         <button id="toggle-clasificacion" class="tool-btn" aria-pressed="false" onclick="toggleClasificacion()" title="Clasificación del suelo — capa oficial SIOTUGA">Clasificación: OFF</button>
         <button id="toggle-ords" class="tool-btn" aria-pressed="false" onclick="toggleOrds()" title="Zonas de ordenanza oficial del Concello (vectorial)">Ordenanzas mapa: OFF</button>
+        <button id="toggle-oport" class="tool-btn" aria-pressed="false" onclick="toggleOportunidades()" title="Locales comerciales/oficinas candidatos a reconversión en vivienda (Decreto 128/2023) — precalculado OSM + capas oficiales">Locales: OFF</button>
         <button id="toggle-afecciones" class="tool-btn" aria-pressed="false" onclick="toggleAfecciones()" title="Afecciones ambientales SIOSE (agua, vegetación sensible…)">Afecciones: OFF</button>
         <button id="toggle-3d" class="tool-btn active" aria-pressed="true" onclick="toggle3D()" title="Extrusión 3D de los edificios">3D: ON</button>
       </nav>
@@ -730,7 +731,10 @@ async function goToMunicipio(municipio) {
   showOrds = false;
   const ordsBtn = document.getElementById('toggle-ords');
   if (ordsBtn) { ordsBtn.textContent = 'Ordenanzas mapa: OFF'; ordsBtn.classList.remove('active'); }
-  for (const l of ['clasificacion-fill', 'clasificacion-line', 'clasificacion-raster', 'ords-fill', 'ords-line', 'ords-label'])
+  showOport = false;
+  const oportBtn = document.getElementById('toggle-oport');
+  if (oportBtn) { oportBtn.textContent = 'Locales: OFF'; oportBtn.classList.remove('active'); }
+  for (const l of ['clasificacion-fill', 'clasificacion-line', 'clasificacion-raster', 'ords-fill', 'ords-line', 'ords-label', 'oport-fill', 'oport-pts'])
     if (map.getLayer(l)) map.setLayoutProperty(l, 'visibility', 'none');
 
   // Marcar boton activo
@@ -784,6 +788,123 @@ async function goToMunicipio(municipio) {
   } catch (e) {
     document.getElementById('info-panel').innerHTML = '<div class="hint">Error cargando datos</div>';
   }
+}
+
+// Capa «Locales candidatos» — oportunidades de reconversión
+// local→vivienda (precalculadas: scripts/build_oportunidades.py).
+let showOport = false;
+const _OPORT_COLORS = { viable: '#2da44e', verificar: '#d29922', descartado: '#f85149' };
+
+async function toggleOportunidades() {
+  showOport = !showOport;
+  const btn = document.getElementById('toggle-oport');
+  if (!showOport) {
+    btn.textContent = 'Locales: OFF';
+    btn.classList.remove('active');
+    btn.setAttribute('aria-pressed', 'false');
+    for (const l of ['oport-fill', 'oport-pts'])
+      if (map.getLayer(l)) map.setLayoutProperty(l, 'visibility', 'none');
+    return;
+  }
+  if (!activeMunicipio) { showOport = false; return; }
+  btn.textContent = 'Locales: cargando…';
+  btn.disabled = true;
+  try {
+    await waitForMap();
+    const resp = await fetch(`${API}/oportunidades/buscar`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ municipio: activeMunicipio, min_score: 40, max_resultados: 400 }),
+    });
+    const data = await resp.json();
+    if (activeMunicipio && !showOport) return; // apagado en vuelo
+    if (!resp.ok || !(data.geojson && data.geojson.features.length)) {
+      btn.textContent = 'Locales: sin datos';
+      showOport = false;
+      return;
+    }
+    const gj = data.geojson;
+    const beforeId = map.getLayer('buildings-3d') ? 'buildings-3d' : undefined;
+    if (map.getSource('oportunidades')) {
+      map.getSource('oportunidades').setData(gj);
+      for (const l of ['oport-fill', 'oport-pts'])
+        if (map.getLayer(l)) map.setLayoutProperty(l, 'visibility', 'visible');
+    } else {
+      map.addSource('oportunidades', { type: 'geojson', data: gj });
+      map.addLayer({ id: 'oport-fill', type: 'fill', source: 'oportunidades',
+        filter: ['==', ['geometry-type'], 'Polygon'],
+        paint: { 'fill-color': ['match', ['get', 'semaforo'],
+          'viable', '#2da44e', 'verificar', '#d29922', '#f85149'],
+          'fill-opacity': 0.35 } }, beforeId);
+      map.addLayer({ id: 'oport-pts', type: 'circle', source: 'oportunidades',
+        filter: ['!=', ['geometry-type'], 'Polygon'],
+        paint: {
+          'circle-color': ['match', ['get', 'semaforo'],
+            'viable', '#2da44e', 'verificar', '#d29922', '#f85149'],
+          'circle-radius': ['interpolate', ['linear'], ['zoom'], 12, 4, 16, 8],
+          'circle-stroke-width': 1.4, 'circle-stroke-color': '#ffffff',
+        } });
+      map.on('click', ['oport-fill', 'oport-pts'], (e) => {
+        if (e.features && e.features.length) showOportunidadPanel(e.features[0]);
+      });
+      map.on('mouseenter', 'oport-pts', () => { map.getCanvas().style.cursor = 'pointer'; });
+      map.on('mouseleave', 'oport-pts', () => { map.getCanvas().style.cursor = ''; });
+    }
+    // Los polígonos deben ser clicables aunque el fill quede bajo edificios
+    btn.textContent = `Locales: ON (${data.devueltos}/${data.total})`;
+    btn.classList.add('active');
+    btn.setAttribute('aria-pressed', 'true');
+  } catch (e) {
+    console.warn('Error cargando oportunidades:', e);
+    btn.textContent = 'Locales: error';
+    showOport = false;
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+function showOportunidadPanel(feature) {
+  const p = feature.properties || {};
+  const panel = document.getElementById('info-panel');
+  const sem = p.semaforo || 'verificar';
+  const semColor = _OPORT_COLORS[sem] || '#d29922';
+  const semLabel = sem === 'viable' ? 'CANDIDATO FUERTE' : sem === 'verificar' ? 'REQUIERE VERIFICACIÓN' : 'POCO PROMETEDOR';
+  const coords = feature.geometry.type === 'Point'
+    ? feature.geometry.coordinates
+    : (turf.centerOfMass(feature).geometry.coordinates);
+  let html = `<h2>${escapeHtml(p.nombre || p.tipo_local || 'Local')}</h2>`;
+  html += `<div style="margin-bottom:8px"><span class="badge" style="background:${semColor};color:#fff">Oportunidad local→vivienda · ${semLabel} · ${p.score ?? '?'} / 100</span></div>`;
+  html += '<div class="info-card">';
+  html += `<div class="info-row"><span class="key">Tipo</span><span class="val">${escapeHtml(p.tipo_local || 'local')}</span></div>`;
+  if (p.direccion) html += `<div class="info-row"><span class="key">Dirección</span><span class="val">${escapeHtml(p.direccion)}</span></div>`;
+  const sup = p.superficie_util_est_m2;
+  html += `<div class="info-row"><span class="key">Sup. útil</span><span class="val">${sup ? '≈' + String(sup).replace('.', ',') + ' m²' : 'por verificar'} ${qualityBadge(p.superficie_quality || 'estimated')}</span></div>`;
+  if (p.distancia_vial_m != null) html += `<div class="info-row"><span class="key">Distancia al vial</span><span class="val">~${p.distancia_vial_m} m</span></div>`;
+  if (p.altura_edificio_m != null) html += `<div class="info-row"><span class="key">Altura edificio</span><span class="val">${p.altura_edificio_m} m ${qualityBadge(p.altura_edificio_quality || 'measured')}</span></div>`;
+  if (p.ordenanza) html += `<div class="info-row"><span class="key">Ordenanza</span><span class="val">${escapeHtml(p.ordenanza)}</span></div>`;
+  if (p.pe1_califica) html += `<div class="info-row"><span class="key">PE-1</span><span class="val">${escapeHtml(p.pe1_califica)} — protección especial</span></div>`;
+  const dg = p.score_desglose || {};
+  if (Object.keys(dg).length) {
+    html += '<div class="hint" style="margin-top:6px">Desglose: ' +
+      Object.entries(dg).map(([k, v]) => `${escapeHtml(k)} ${v > 0 ? '+' : ''}${v}`).join(' · ') + '</div>';
+  }
+  for (const a of (p.advertencias || [])) html += `<div class="hint" style="color:#d29922">⚠ ${escapeHtml(a)}</div>`;
+  html += `<div class="hint">Mur: la altura libre interior (≥2,4 m, Decreto 128/2023) y la ventilación real solo se confirman con visita — el score las marca como no verificables.</div>`;
+  html += '</div>';
+  html += '<div class="loading">Cargando contexto oficial del punto…</div>';
+  panel.innerHTML = html;
+  const seq = (window._selectSeq = (window._selectSeq || 0) + 1);
+  fetchOfficialContext({ municipio: activeMunicipio, lon: coords[0], lat: coords[1] })
+    .then(ctx => {
+      if (seq !== window._selectSeq || !ctx) return;
+      window._officialContext = ctx || {};
+      panel.insertAdjacentHTML('beforeend', renderOfficialContext(ctx));
+      const l = panel.querySelector('.loading');
+      if (l) l.remove();
+    })
+    .catch(() => {
+      const l = panel.querySelector('.loading');
+      if (l) l.textContent = 'Contexto oficial no disponible para este punto.';
+    });
 }
 
 async function loadOrdenanzas(municipio) {

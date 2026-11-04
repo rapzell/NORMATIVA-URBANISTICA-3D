@@ -1550,6 +1550,39 @@ async def qa_edificio_stream(req: QAEdificioRequest):
     return StreamingResponse(eventos(), media_type='text/event-stream')
 
 
+class OportunidadesRequest(BaseModel):
+    municipio: str
+    min_score: int = 40
+    min_superficie: float | None = None
+    max_resultados: int = 200
+
+
+@app.post("/oportunidades/buscar")
+async def oportunidades_buscar(req: OportunidadesRequest):
+    """Candidatos local→vivienda precalculados del municipio.
+
+    Los GeoJSON se generan con ``scripts/build_oportunidades.py`` y
+    viajan en el dataset HF — aquí solo se leen y filtran. Cada
+    candidato trae ``score``, ``semaforo``, desglose y advertencias
+    (Decreto 128/2023)."""
+    if not req.municipio or not req.municipio.strip():
+        raise HTTPException(status_code=400, detail="Campo 'municipio' requerido")
+    from src.oportunidades.service import buscar_candidatos
+    res = buscar_candidatos(
+        req.municipio.strip(), min_score=max(0, req.min_score),
+        min_superficie=req.min_superficie,
+        max_resultados=min(500, max(1, req.max_resultados)))
+    if not res.get("available"):
+        raise HTTPException(status_code=404, detail=res.get("error"))
+    return res
+
+
+@app.get("/oportunidades/municipios")
+async def oportunidades_municipios():
+    from src.oportunidades.service import municipios_disponibles
+    return {"municipios": municipios_disponibles()}
+
+
 @app.get("/qa/health")
 async def qa_health():
     """Estado del stack del asistente: LLM, índices RAG y reranker."""

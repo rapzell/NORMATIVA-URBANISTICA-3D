@@ -324,6 +324,44 @@ def _respuesta_contexto(pregunta: str, ctx: dict) -> str:
     return '\n'.join(out)
 
 
+def _respuesta_oportunidades(ctx: dict) -> str:
+    """Tabla de candidatos local→vivienda (Decreto 128/2023)."""
+    op = ctx.get('oportunidades') or {}
+    if op.get('data_quality') != 'estimated' or not op.get('candidatos'):
+        disp = op.get('municipios_disponibles') or []
+        return (
+            'No hay datos de oportunidades precalculados para ese '
+            'municipio' + (f" (disponibles: {', '.join(disp)})"
+                           if disp else '') + '. '
+            'Los candidatos se generan con '
+            'scripts/build_oportunidades.py y se cargan en el dataset.')
+    lineas = [
+        f"**{op.get('total')} locales candidatos** en "
+        f"{op.get('municipio')} que superan el filtro de viabilidad "
+        "(Decreto 128/2023). Mejores candidatos:", '']
+    for i, c in enumerate((op.get('candidatos') or [])[:6], 1):
+        nombre = c.get('nombre') or c.get('tipo') or 'Local'
+        dirn = f" — {c['direccion']}" if c.get('direccion') else ''
+        sup = (f"~{c['superficie_util_est_m2']:.0f} m² útiles (est.)"
+               if c.get('superficie_util_est_m2')
+               else 'superficie por verificar')
+        sem = {'viable': '🟢', 'verificar': '🟡'}.get(
+            c.get('semaforo'), '⚪')
+        lineas.append(
+            f"{i}. {sem} **{nombre}**{dirn} — {sup}, "
+            f"a ~{c.get('distancia_vial_m') or '?'} m del vial, "
+            f"ordenanza {c.get('ordenanza') or 'sin resolver'} — "
+            f"score {c.get('score')}/100")
+        for adv in (c.get('advertencias') or [])[:2]:
+            lineas.append(f"   · {adv}")
+    lineas += ['',
+               '*La altura libre interior y la ventilación real '
+               'requieren visita — no son medibles con datos remotos. '
+               'Cada candidato enlaza con su contexto oficial al '
+               'hacer clic en el mapa (capa «Locales candidatos»).*']
+    return '\n'.join(lineas)
+
+
 def _linea_pe1(pe1: dict) -> str:
     """Línea legible de la calificación oficial del PE-1 (Santiago)."""
     txt = f"**{pe1.get('califica') or '?'}**"
@@ -894,9 +932,24 @@ def preparar_consulta(pregunta: str, lon: float | None = None,
     _emit('Contrastando la consistencia de los datos…')
     ctx['advertencias'] = detectar_contradicciones(ctx)
 
+    # Búsqueda masiva de locales → herramienta dedicada, sin RAG.
+    if intencion == 'oportunidad':
+        _emit('Buscando locales candidatos a reconversión…')
+        muni_busq = municipio or ctx.get('municipio')
+        sup_min = None
+        msup = re.search(r'(\d[\d.,]*)\s*m[²2]\b', pregunta or '')
+        if msup:
+            try:
+                sup_min = float(msup.group(1).replace('.', '').replace(',', '.'))
+            except ValueError:
+                pass
+        ctx['oportunidades'] = tools.find_oportunidades(
+            muni_busq, min_superficie=sup_min)
+        herramientas.append('find_oportunidades')
+
     # Preguntas de contexto/saludo: no hace falta RAG ni LLM — la
     # respuesta sale directamente de los datos de las herramientas.
-    if intencion == 'edificio':
+    if intencion in ('edificio', 'oportunidad'):
         rag = {'fragmentos': [], 'n_corpus': 0, 'n_municipal': 0,
                'rerank': False}
         fragmentos = []
@@ -1100,6 +1153,10 @@ def finalizar_respuesta(prep: dict, respuesta: str | None,
     validacion = None
     if intencion == 'edificio':
         respuesta = _respuesta_contexto(prep['pregunta'], ctx)
+        llm_ok = False
+        modo = 'contexto'
+    elif intencion == 'oportunidad':
+        respuesta = _respuesta_oportunidades(ctx)
         llm_ok = False
         modo = 'contexto'
     elif intencion == 'saludo':

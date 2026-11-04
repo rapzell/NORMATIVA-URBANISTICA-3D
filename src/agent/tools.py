@@ -133,6 +133,59 @@ def get_ordenanzas_params(ine: str | None,
         return {'data_quality': 'unavailable', 'error': str(e)}
 
 
+def find_oportunidades(municipio: str | None,
+                       min_superficie: float | None = None,
+                       min_score: int = 40) -> dict:
+    """Locales comerciales/oficinas candidatos a reconversión en
+    vivienda (Decreto 128/2023), precalculados por municipio con
+    score de viabilidad, desglose y advertencias."""
+    if not municipio:
+        return {'data_quality': 'unavailable',
+                'error': 'Indica un municipio (Vigo, A Coruña, '
+                         'Santiago de Compostela…)'}
+    try:
+        from src.oportunidades.service import buscar_candidatos
+        res = buscar_candidatos(municipio, min_score=min_score,
+                                min_superficie=min_superficie,
+                                max_resultados=15)
+        if not res.get('available'):
+            return {'data_quality': 'unavailable',
+                    'error': res.get('error'),
+                    'municipios_disponibles':
+                        res.get('municipios_disponibles')}
+        candidatos = []
+        for f in (res.get('geojson') or {}).get('features') or []:
+            p = f.get('properties') or {}
+            coords = ((f.get('geometry') or {}).get('coordinates')
+                      or [None, None])
+            if f.get('geometry', {}).get('type') == 'Polygon':
+                c = coords[0][0] if coords and coords[0] else [None, None]
+            else:
+                c = coords
+            candidatos.append({
+                'tipo': p.get('tipo_local'),
+                'nombre': p.get('nombre'),
+                'direccion': p.get('direccion'),
+                'lon': c[0] if c else None, 'lat': c[1] if c else None,
+                'superficie_util_est_m2': p.get('superficie_util_est_m2'),
+                'distancia_vial_m': p.get('distancia_vial_m'),
+                'ordenanza': p.get('ordenanza'),
+                'score': p.get('score'), 'semaforo': p.get('semaforo'),
+                'advertencias': p.get('advertencias'),
+            })
+        return {
+            'data_quality': 'estimated',
+            'fuente': 'OSM + capa oficial de ordenanzas + Decreto '
+                      '128/2023 (precalculado)',
+            'municipio': res.get('municipio'),
+            'total': res.get('total'),
+            'candidatos': candidatos,
+            'meta': res.get('meta'),
+        }
+    except Exception as e:
+        return {'data_quality': 'unavailable', 'error': str(e)}
+
+
 def get_ordenanzas_locales(municipio: str | None) -> dict:
     """Ordenanzas municipales estructuradas (datos aportados, p.ej. AC8)."""
     if not municipio:
