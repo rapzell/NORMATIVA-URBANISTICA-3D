@@ -1,5 +1,20 @@
 # Guía para continuar el desarrollo
 
+## Estado actual y bloque en curso
+
+Último commit: `27aa0d1` — **buscador de oportunidades local→vivienda**
+(DEC 128/2023) completo y desplegado. Backup del estado estable de demo
+previo: rama y tag `backup/pre-reconversion` (`f5d1ecd`).
+
+Si continuas el bloque de oportunidades:
+- Regenerar datos de un municipio:
+  `venv\Scripts\python.exe -u scripts\build_oportunidades.py Vigo`
+  (requiere las cachés de edificios en `datos/` — antes: `fetch_beta_data.py`).
+- Tras regenerar: subir el GeoJSON al dataset HF (raíz, sin `datos/`:
+  `cache/oportunidades/{muni}_candidatos.geojson`) y lanzar deploy.
+- La altura libre interior **nunca** se estima (no medible sin visita).
+- Tests del bloque: `pytest tests/test_oportunidades.py -q`.
+
 ## Setup en una máquina nueva
 
 ```bash
