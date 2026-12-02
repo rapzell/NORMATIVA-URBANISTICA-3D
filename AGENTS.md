@@ -2,9 +2,17 @@
 
 ## Estado actual y bloque en curso
 
-Último commit: `27aa0d1` — **buscador de oportunidades local→vivienda**
-(DEC 128/2023) completo y desplegado. Backup del estado estable de demo
-previo: rama y tag `backup/pre-reconversion` (`f5d1ecd`).
+Último commit: `a369bb7` — fix OOM en Render (cachés del dataset sin
+TTL en beta). Bloque anterior completo: **buscador de oportunidades
+local→vivienda** (DEC 128/2023) en `27aa0d1`. Backup del estado estable
+de demo previo: rama y tag `backup/pre-reconversion` (`f5d1ecd`).
+
+**Regla de oro para cachés del dataset**: cualquier caché precalculada
+que se sube a HF debe aceptarse en Render sin TTL — el dataset es la
+fuente de verdad. Patrón: `beta_light()` (`src/building_data/mds_wcs.py`)
+salta el chequeo de caducidad pero sigue exigiendo la versión del
+extractor/schema. Un `_extracted_at` dentro del JSON con TTL de días
+provocó OOM en producción (re-parseo de ~90 MB de PDFs en cada boot).
 
 Si continuas el bloque de oportunidades:
 - Regenerar datos de un municipio:
