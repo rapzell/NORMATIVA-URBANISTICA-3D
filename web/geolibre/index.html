@@ -862,7 +862,24 @@ async function toggleOportunidades() {
   }
 }
 
+// MapLibre serializa arrays/objetos de properties a texto JSON en los
+// rendered features (clic/tooltip). Rehidratarlos antes de iterarlos —
+// si no, un campo como advertencias llega como '["…"]' y se itera
+// carácter a carácter o los guards Array.isArray lo descartan en
+// silencio (contorno arqueolóxico, candidatas próximas, tabla ancho-rúa).
+function hydrateFeature(feature) {
+  const p = feature && feature.properties;
+  if (!p) return;
+  for (const k of Object.keys(p)) {
+    const v = p[k];
+    if (typeof v === 'string' && (v.startsWith('[') || v.startsWith('{'))) {
+      try { p[k] = JSON.parse(v); } catch (e) { /* string legítimo */ }
+    }
+  }
+}
+
 function showOportunidadPanel(feature) {
+  hydrateFeature(feature);
   const p = feature.properties || {};
   const panel = document.getElementById('info-panel');
   const sem = p.semaforo || 'verificar';
@@ -1537,6 +1554,7 @@ let buildingsLoaded = false;
 
 function showBuildingTooltip(feature, point) {
   if (!tooltipEl || !feature) return;
+  hydrateFeature(feature);
   const props = feature.properties || {};
   const status = props.cumplimiento_altura || 'sin_dato';
   const pilot = props.normative_status === 'pilot';
@@ -1560,6 +1578,7 @@ function hideBuildingTooltip() {
 
 function showSubzoneTooltip(feature, point) {
   if (!tooltipEl || !feature) return;
+  hydrateFeature(feature);
   const props = feature.properties || {};
   tooltipEl.innerHTML = `
     <div class="tt-title">${props.normative_status === 'pilot' ? 'Subzona piloto' : 'Subzona'} ${props.subzona || props.subzona_piloto || '—'}</div>
@@ -1602,6 +1621,7 @@ function updateMapSummary(features) {
 }
 
 function updateSelectedBuilding(feature) {
+  hydrateFeature(feature);
   selectedBuildingId = (feature && feature.properties) ? feature.properties.osm_id : null;
   selectedBuildingsGeojson = {
     type: 'FeatureCollection',
@@ -2518,6 +2538,7 @@ async function selectBuilding(feature) {
   // fetches en paralelo; solo la respuesta del último clic puede
   // escribir en el panel — las anteriores se descartan al volver.
   const seq = (window._selectSeq = (window._selectSeq || 0) + 1);
+  hydrateFeature(feature);
   const props = feature.properties || {};
   const panel = document.getElementById('info-panel');
   const h = props.height != null ? `${props.height} m` : 'No disponible';
@@ -2739,6 +2760,7 @@ async function selectBuilding(feature) {
 }
 
 async function selectSubzone(feature) {
+  hydrateFeature(feature);
   const props = feature.properties || {};
   const panel = document.getElementById('info-panel');
 
