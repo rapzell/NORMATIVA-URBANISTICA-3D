@@ -56,9 +56,33 @@ def _overpass_disk_read(muni_key: str, limit: int) -> dict[str, Any] | None:
     path = _overpass_disk_path(muni_key, limit)
     try:
         if not os.path.exists(path):
-            return None
+            # En Render free regenerar en vivo (Overpass + MDSN) supera la
+            # RAM y mata el worker; si hay una caché del municipio con otro
+            # limit, se sirve esa en vez de ir a la red.
+            try:
+                from src.building_data.mds_wcs import beta_light
+            except Exception:
+                beta_light = lambda: False
+            if beta_light():
+                canon = _DISK_KEY_ALIASES.get(muni_key, muni_key)
+                safe = "".join(c if c.isalnum() or c in "-_" else "_"
+                               for c in canon)
+                import glob
+                alt = sorted(glob.glob(os.path.join(
+                    _OVERPASS_DISK_CACHE_DIR,
+                    f"{safe}_*_v{_PROPS_SCHEMA}.json")))
+                if not alt:
+                    return None
+                path = alt[0]
+            else:
+                return None
         if time.time() - os.path.getmtime(path) > _OVERPASS_DISK_TTL_S:
-            return None
+            try:
+                from src.building_data.mds_wcs import beta_light
+            except Exception:
+                beta_light = lambda: False
+            if not beta_light():
+                return None
         with open(path, "r", encoding="utf-8") as f:
             data = json.load(f)
         if isinstance(data, dict) and data.get("type") == "FeatureCollection":

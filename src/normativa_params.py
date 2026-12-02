@@ -618,8 +618,15 @@ def extraer_ordenanzas_municipio(ine: str, *, forzar: bool = False) -> dict:
     if cache_file.exists() and not forzar:
         try:
             d = json.loads(cache_file.read_text(encoding='utf-8'))
-            if (d.get('_extractor_v') == _EXTRACTOR_V
-                    and time.time() - d.get('_extracted_at', 0) < _CACHE_TTL_S):
+            # En Render/beta el caché del dataset HF es la fuente de
+            # verdad: se regenera localmente y se sube con los datos, así
+            # que vale siempre que coincida la versión del extractor.
+            # Respetar el TTL aquí obligaba a re-parsear ~90 MB de PDFs
+            # en cada arranque en frío (minutos de pypdf + OOM en 512 MB).
+            from src.building_data.mds_wcs import beta_light
+            if d.get('_extractor_v') == _EXTRACTOR_V and (
+                    beta_light()
+                    or time.time() - d.get('_extracted_at', 0) < _CACHE_TTL_S):
                 return d.get('ordenanzas') or {}
         except Exception:
             pass
