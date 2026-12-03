@@ -3724,7 +3724,14 @@ def _build_official_context(municipio: str | None = None, subzona: str | None = 
       1 if siose.get('available') else 0,
       1 if clas.get('clasificacion_ley') else 0,
     ])
-    ctx['data_quality'] = 'alta' if sources_ok >= 2 else ('media' if sources_ok == 1 else 'baja')
+    # 'media' exige al menos un dato de identificación del punto
+    # (parcela catastral o clasificación oficial del suelo); que solo
+    # haya cobertura auxiliar SIOSE/arqueo no basta — un punto en el mar
+    # o fuera de planeamiento debe quedar en 'baja', no en 'media'.
+    ctx['data_quality'] = (
+      'alta' if sources_ok >= 2 else
+      'media' if cat.get('found') or cat.get('available')
+                 or clas.get('clasificacion_ley') else 'baja')
     # Etiquetado de calidad por campo (sistema DataPoint)
     try:
       from src.data_quality import DataPoint, DataQuality

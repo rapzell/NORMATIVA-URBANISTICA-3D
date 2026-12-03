@@ -160,13 +160,23 @@ def _num_es(s: str) -> float | None:
         return None
 
 
+# Indicios de que la cifra de la pregunta es una AFIRMACIÓN sobre un
+# dato oficial (y no una cifra aportada por el usuario: «piscina de 40
+# m²», «quiero un local de 80 m²»). Sin un cue no se corrige nada.
+_CLAIM_CUE = re.compile(
+    r'catastro|oficial|parcela|tiene|mide|superficie|seg[uú]n|dice|'
+    r'verdad|real|registra|figura', re.I)
+
+
 def _correcciones_afirmaciones(pregunta: str, ctx: dict) -> list[str]:
     """Contrasta cifras que el usuario afirma con los datos oficiales.
 
     «el Catastro dice que tiene 10.000 m²» cuando la parcela oficial
-    tiene 300 m² → la respuesta debe corregir, no asentir.
+    tiene 300 m² → la respuesta debe corregir, no asentir. Si afirma
+    una cifra pero no hay dato oficial con el que contrastar, se dice
+    explícitamente que no se puede validar (nunca se asiente).
     """
-    if not pregunta:
+    if not pregunta or not _CLAIM_CUE.search(pregunta):
         return []
     res = ctx.get('resumen') or {}
     bld = ctx.get('building') or {}
@@ -174,7 +184,18 @@ def _correcciones_afirmaciones(pregunta: str, ctx: dict) -> list[str]:
     alt_v = alt.get('value') if isinstance(alt, dict) else None
     sup_oficial = res.get('superficie_parcela_m2')
     corr = []
-    m = re.search(r'(\d[\d.,]*)\s*m[²2]\b', pregunta, re.I)
+    # La cifra puede describir el objeto que el usuario quiere
+    # construir («piscina de 40 m²») — si justo antes del número hay un
+    # nombre de elemento edificable no es una afirmación catastral.
+    _OBJ = re.compile(
+        r'piscina|p[eé]rgola|local|vivienda|garaje|ampliaci[oó]n|casa|'
+        r'pozo|parrilla|caseta|terraza|jard[ií]n|porche|nave|oficina|'
+        r'edificar|construir|hacer|poner', re.I)
+    m = None
+    for _mm in re.finditer(r'(\d[\d.,]*)\s*m[²2]\b', pregunta, re.I):
+        if not _OBJ.search(pregunta[max(0, _mm.start() - 30):_mm.start()]):
+            m = _mm
+            break
     if m and sup_oficial:
         afirmada = _num_es(m.group(1))
         if afirmada and abs(afirmada - sup_oficial) / sup_oficial > 0.25:
@@ -183,6 +204,11 @@ def _correcciones_afirmaciones(pregunta: str, ctx: dict) -> list[str]:
                 f"⚠ Corrección: la superficie oficial de la parcela es "
                 f"{f(sup_oficial)} m², no {f(afirmada)} m² "
                 f"(fuente: Catastro).")
+    elif m:
+        corr.append(
+            "⚠ No puedo validar esa superficie: la selección actual no "
+            "tiene parcela catastral registrada — selecciona la parcela "
+            "concreta en el mapa para contrastar la cifra.")
     m2 = re.search(r'(\d[\d.,]*)\s*m(?:etros)?\s*de\s*altura|'
                    r'altura\s*(?:de|es|son)?\s*(\d[\d.,]*)\s*m\b',
                    pregunta, re.I)

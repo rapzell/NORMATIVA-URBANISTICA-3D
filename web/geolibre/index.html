@@ -807,16 +807,17 @@ async function toggleOportunidades() {
     return;
   }
   if (!activeMunicipio) { showOport = false; return; }
+  const muni = activeMunicipio;
   btn.textContent = 'Locales: cargando…';
   btn.disabled = true;
   try {
     await waitForMap();
     const resp = await fetch(`${API}/oportunidades/buscar`, {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ municipio: activeMunicipio, min_score: 40, max_resultados: 400 }),
+      body: JSON.stringify({ municipio: muni, min_score: 40, max_resultados: 400 }),
     });
     const data = await resp.json();
-    if (activeMunicipio && !showOport) return; // apagado en vuelo
+    if (!showOport || activeMunicipio !== muni) return; // apagado o cambio de ciudad en vuelo
     if (!resp.ok || !(data.geojson && data.geojson.features.length)) {
       btn.textContent = 'Locales: sin datos';
       showOport = false;
@@ -1147,11 +1148,13 @@ const CLASIF_COLORES = {
 async function loadClasificacion() {
   if (!activeMunicipio || clasificacionLoading) return;
   clasificacionLoading = true;
+  const muni = activeMunicipio;
   const btn = document.getElementById('toggle-clasificacion');
   btn.textContent = 'Clasificación: cargando…';
   try {
-    const resp = await fetch(`${API}/official/siotuga-clasificacion?municipio=${encodeURIComponent(activeMunicipio)}`);
+    const resp = await fetch(`${API}/official/siotuga-clasificacion?municipio=${encodeURIComponent(muni)}`);
     const geojson = await resp.json();
+    if (activeMunicipio !== muni) { clasificacionLoading = false; return; } // cambio de ciudad en vuelo
     const meta = geojson.metadata || {};
     const hasFeatures = geojson.features && geojson.features.length > 0;
     if (!hasFeatures && !meta.raster_layer) {
@@ -1282,7 +1285,8 @@ async function toggleOrds() {
     updateMapLegend();
     return;
   }
-  const ine = MUNI_INE[activeMunicipio];
+  const muni = activeMunicipio;
+  const ine = MUNI_INE[muni];
   if (!ine) {
     btn.textContent = 'Ordenanzas mapa: sin capa';
     btn.setAttribute('aria-pressed', 'false');
@@ -1293,6 +1297,7 @@ async function toggleOrds() {
     await waitForMap();
     const resp = await fetch(`${API}/official/ordenanzas-vector?ine=${ine}`);
     const gj = await resp.json();
+    if (!showOrds || activeMunicipio !== muni) return; // apagado o cambio de ciudad en vuelo
     if (!resp.ok || !(gj.features || []).length) {
       btn.textContent = 'Ordenanzas mapa: sin capa';
       btn.setAttribute('aria-pressed', 'false');
